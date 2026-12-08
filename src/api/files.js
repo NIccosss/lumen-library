@@ -24,3 +24,11 @@ async function run(mode, action) {
 
 export const saveFile = (file) => run('readwrite', (store) => store.add(file));
 export const getFile = (id) => run('readonly', (store) => store.get(id));
+
+export async function removeFiles(...ids) {
+  await Promise.allSettled(
+    ids
+      .filter(Boolean)
+      .map((id) => run('readwrite', (store) => store.delete(id))),
+  );
+}

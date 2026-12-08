@@ -113,6 +113,10 @@ export function createDemo(storage = globalThis.localStorage) {
       ? saved
       : seed;
   const save = () => storage.setItem(storageKey, JSON.stringify(data));
+  const saveBookChanges = (changes) => {
+    storage.setItem(storageKey, JSON.stringify({ ...data, ...changes }));
+    Object.assign(data, changes);
+  };
   const active = () => data.loans.filter((loan) => !loan.returned);
   const getUser = (id) => data.users.find((user) => user.id === id);
   const userView = ({ password, ...user }) => user;
@@ -144,18 +148,33 @@ export function createDemo(storage = globalThis.localStorage) {
     if (fields.copies < borrowed)
       throw Error('Нельзя указать меньше копий, чем сейчас выдано');
     if (id != null && !book) throw Error('Книга не найдена');
-    if (book) Object.assign(book, fields);
-    else data.books.push({ ...fields, id: data.nextBookId++, added: dateAt() });
-    save();
+    if (book) {
+      saveBookChanges({
+        books: data.books.map((item) =>
+          item.id === id ? { ...item, ...fields } : item,
+        ),
+      });
+    } else {
+      saveBookChanges({
+        books: [
+          ...data.books,
+          { ...fields, id: data.nextBookId, added: dateAt() },
+        ],
+        nextBookId: data.nextBookId + 1,
+      });
+    }
   };
   const deleteBook = (id) => {
+    const book = findBook(id);
+    if (!book) throw Error('Книга не найдена');
     if (active().some((loan) => loan.bookId === id))
       throw Error('Сначала примите возврат выданных копий');
-    const book = findBook(id);
-    for (const loan of data.loans.filter((loan) => loan.bookId === id))
-      loan.title = book?.title;
-    data.books = data.books.filter((book) => book.id !== id);
-    save();
+    saveBookChanges({
+      books: data.books.filter((item) => item.id !== id),
+      loans: data.loans.map((loan) =>
+        loan.bookId === id ? { ...loan, title: book.title } : loan,
+      ),
+    });
   };
   const saveCategory = (oldName, name) => {
     if (

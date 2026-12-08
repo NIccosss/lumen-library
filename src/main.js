@@ -2,7 +2,7 @@ import './styles.css';
 import { newestFirst } from './api/books.js';
 import QRCode from 'qrcode';
 import { createDemo, daysLeft, readStorage } from './api/library.js';
-import { getFile, saveFile } from './api/files.js';
+import { getFile, removeFiles, saveFile } from './api/files.js';
 import { adminPage, adminDialog } from './admin.js';
 import { home, about } from './intro.js';
 
@@ -403,6 +403,44 @@ function validateFiles(coverFile, pdfFile) {
     throw Error('Книга: файл PDF до 30 МБ');
 }
 
+async function saveBook(id, formData, value) {
+  const previous = findBook(id);
+  const { title, author, category, description, year, copies } =
+    Object.fromEntries(
+      ['title', 'author', 'category', 'description', 'year', 'copies'].map(
+        (key) => [key, value(key)],
+      ),
+    );
+  const fields = {
+    title,
+    author,
+    category,
+    description,
+    year: Number(year),
+    copies: Number(copies),
+  };
+  const coverFile = formData.get('cover');
+  const pdfFile = formData.get('pdf');
+  validateFiles(coverFile, pdfFile);
+  if (pdfFile?.size && (await pdfFile.slice(0, 5).text()) !== '%PDF-')
+    throw Error('Выберите настоящий файл PDF');
+  try {
+    if (coverFile?.size) fields.coverId = await saveFile(coverFile);
+    if (pdfFile?.size) {
+      fields.pdfId = await saveFile(pdfFile);
+      fields.demoPdf = false;
+    }
+    api.upsertBook(id, fields);
+  } catch (error) {
+    await removeFiles(fields.coverId, fields.pdfId);
+    throw error;
+  }
+  await removeFiles(
+    fields.coverId && previous?.coverId,
+    fields.pdfId && previous?.pdfId,
+  );
+}
+
 async function submitDialog(form) {
   const action = form.dataset.dialog;
   const id = form.dataset.id ? Number(form.dataset.id) : null;
@@ -413,34 +451,12 @@ async function submitDialog(form) {
   if (!button || button.disabled) return;
   button.disabled = true;
   try {
-    if (action === 'book') {
-      const { title, author, category, description, year, copies } =
-        Object.fromEntries(
-          ['title', 'author', 'category', 'description', 'year', 'copies'].map(
-            (key) => [key, value(key)],
-          ),
-        );
-      const fields = {
-        title,
-        author,
-        category,
-        description,
-        year: Number(year),
-        copies: Number(copies),
-      };
-      const coverFile = formData.get('cover');
-      const pdfFile = formData.get('pdf');
-      validateFiles(coverFile, pdfFile);
-      if (pdfFile?.size && (await pdfFile.slice(0, 5).text()) !== '%PDF-')
-        throw Error('Выберите настоящий файл PDF');
-      if (coverFile?.size) fields.coverId = await saveFile(coverFile);
-      if (pdfFile?.size) {
-        fields.pdfId = await saveFile(pdfFile);
-        fields.demoPdf = false;
-      }
-      api.upsertBook(id, fields);
-    } else if (action === 'delete-book') api.deleteBook(id);
-    else if (action === 'category') api.saveCategory(category, value('name'));
+    if (action === 'book') await saveBook(id, formData, value);
+    else if (action === 'delete-book') {
+      const book = findBook(id);
+      api.deleteBook(id);
+      await removeFiles(book?.coverId, book?.pdfId);
+    } else if (action === 'category') api.saveCategory(category, value('name'));
     else if (action === 'delete-category') api.deleteCategory(category);
     else if (action === 'student')
       api.addStudent({

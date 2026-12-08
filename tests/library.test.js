@@ -125,3 +125,25 @@ test('newest books added on the same day appear first', () => {
     ['Вторая книга', 'Первая книга'],
   );
 });
+
+test('failed storage writes do not change the in-memory book or history', () => {
+  const storage = memoryStore();
+  storage.setItem = () => {
+    throw Error('Хранилище заполнено');
+  };
+  const api = createDemo(storage);
+  const book = api.listBooks().find((book) => book.id === 3);
+  assert.throws(
+    () => api.upsertBook(book.id, { ...book, title: 'Новое название' }),
+    /заполнено/,
+  );
+  assert.throws(() => api.deleteBook(book.id), /заполнено/);
+  assert.equal(
+    api.listBooks().find((item) => item.id === book.id).title,
+    book.title,
+  );
+  assert.equal(
+    api.listLoans().find((loan) => loan.bookId === book.id).title,
+    book.title,
+  );
+});

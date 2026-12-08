@@ -161,6 +161,66 @@ try {
   await desktop.getByRole('button', { name: 'Штраф оплачен' }).click();
   await desktop.getByRole('button', { name: 'Подтвердить' }).click();
   await desktop.getByText('Должников нет', { exact: true }).waitFor();
+  const fileCount = () =>
+    desktop.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const dbRequest = indexedDB.open('lumen-demo-files', 1);
+          dbRequest.onerror = () => reject(dbRequest.error);
+          dbRequest.onsuccess = () => {
+            const db = dbRequest.result;
+            const count = db.transaction('files').objectStore('files').count();
+            count.onsuccess = () => {
+              db.close();
+              resolve(count.result);
+            };
+            count.onerror = () => {
+              db.close();
+              reject(count.error);
+            };
+          };
+        }),
+    );
+  await visit('/admin/books');
+  const uploaded = desktop
+    .getByRole('row')
+    .filter({ hasText: 'Тестовая книга' });
+  const bookPath = (
+    await uploaded.getByRole('link').getAttribute('href')
+  ).slice(1);
+  assert.equal(await fileCount(), 1);
+  await uploaded.getByRole('button', { name: 'Править' }).click();
+  await desktop.getByLabel('Книга в PDF').setInputFiles('public/demo.pdf');
+  await desktop.getByRole('button', { name: 'Сохранить' }).click();
+  await desktop.getByRole('dialog').waitFor({ state: 'hidden' });
+  assert.equal(await fileCount(), 1, 'Replaced PDFs should not occupy storage');
+  await desktop.getByRole('button', { name: 'Выйти', exact: true }).click();
+  await visit('/login');
+  await desktop.getByLabel('Email').fill('student@lumen.ru');
+  await desktop.getByLabel('Пароль', { exact: true }).fill('test123');
+  await desktop.getByRole('button', { name: 'Войти →' }).click();
+  await heading('Книги на руках');
+  await visit(bookPath + '/read');
+  await desktop.reload();
+  const frame = desktop.locator('.pdf-frame');
+  await frame.waitFor();
+  const loadedPdf = await desktop.evaluate(
+    async (url) => (await (await fetch(url)).text()).slice(0, 5),
+    await frame.getAttribute('src'),
+  );
+  assert.equal(loadedPdf, '%PDF-');
+  await desktop.getByRole('button', { name: 'Выйти', exact: true }).click();
+  await visit('/login');
+  await signIn('admin');
+  await heading('Все книги');
+  await uploaded.getByRole('button', { name: 'Удалить' }).click();
+  await desktop.getByRole('button', { name: 'Подтвердить' }).click();
+  await uploaded.waitFor({ state: 'hidden' });
+  assert.equal(
+    await fileCount(),
+    0,
+    'Deleting a book should free the uploaded PDF',
+  );
   await visit('/does-not-exist');
   await heading('Страница не найдена');
   assert.deepEqual(errors, []);
