@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { newestFirst } from '../src/api/books.js';
 import test from 'node:test';
 import {
   createDemo,
@@ -102,4 +103,25 @@ test('malformed storage falls back to seed data', () => {
   const storage = { getItem: () => '{' };
   assert.equal(readStorage('session', null, storage), null);
   assert.equal(createDemo(storage).listBooks().length, 6);
+});
+
+test('newest books added on the same day appear first', () => {
+  const api = createDemo(memoryStore());
+  const fields = {
+    author: 'Автор',
+    category: 'Классика',
+    description: 'Описание',
+    year: 2020,
+    copies: 1,
+  };
+  api.upsertBook(null, { ...fields, title: 'Первая книга' });
+  api.upsertBook(null, { ...fields, title: 'Вторая книга' });
+  assert.deepEqual(
+    api
+      .listBooks()
+      .sort(newestFirst)
+      .slice(0, 2)
+      .map((book) => book.title),
+    ['Вторая книга', 'Первая книга'],
+  );
 });

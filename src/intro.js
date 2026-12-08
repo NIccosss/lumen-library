@@ -1,3 +1,4 @@
+import { newestFirst } from './api/books.js';
 export function home(shell, api, bookCard, icons) {
   const books = api.listBooks();
   const popularity = new Map();
@@ -7,9 +8,7 @@ export function home(shell, api, bookCard, icons) {
   const popular = [...books]
     .sort((a, b) => (popularity.get(b.id) ?? 0) - (popularity.get(a.id) ?? 0))
     .slice(0, 3);
-  const recent = [...books]
-    .sort((a, b) => b.added.localeCompare(a.added) || b.id - a.id)
-    .slice(0, 3);
+  const recent = [...books].sort(newestFirst).slice(0, 3);
   const shelf = (title, items) =>
     `<section class="section new-section"><div class="section-head"><h2>${title}</h2><a class="text-link" href="#/books">Весь каталог ${icons.arrow}</a></div><div class="book-grid">${items.map(bookCard).join('') || '<p>Книг пока нет</p>'}</div></section>`;
   return shell(

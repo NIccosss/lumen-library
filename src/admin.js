@@ -1,3 +1,4 @@
+import { newestFirst } from './api/books.js';
 const empty = (text) => `<p class="empty-state">${text}</p>`;
 const button = (action, label, id = '') =>
   `<button type="button" class="btn subtle small" data-action="${action}" data-id="${id}">${label}</button>`;
@@ -56,7 +57,7 @@ export function adminPage(tab, api, esc, query, category, sort, page) {
       )
       .sort((a, b) =>
         sort === 'new'
-          ? b.added.localeCompare(a.added)
+          ? newestFirst(a, b)
           : a.title.localeCompare(b.title, 'ru'),
       );
     const total = Math.max(1, Math.ceil(results.length / 8));

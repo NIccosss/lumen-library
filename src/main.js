@@ -1,4 +1,5 @@
 import './styles.css';
+import { newestFirst } from './api/books.js';
 import QRCode from 'qrcode';
 import { createDemo, daysLeft, readStorage } from './api/library.js';
 import { getFile, saveFile } from './api/files.js';
@@ -90,7 +91,7 @@ function catalogResults() {
     )
     .sort((a, b) =>
       state.sort === 'new'
-        ? b.added.localeCompare(a.added)
+        ? newestFirst(a, b)
         : a.title.localeCompare(b.title, 'ru'),
     );
   const total = Math.max(1, Math.ceil(books.length / 4));

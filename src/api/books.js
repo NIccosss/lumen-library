@@ -81,3 +81,7 @@ export const initialBooks = [
     added: '2026-05-02',
   },
 ];
+
+export function newestFirst(a, b) {
+  return b.added.localeCompare(a.added) || b.id - a.id;
+}
