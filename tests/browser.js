@@ -55,6 +55,30 @@ try {
     await desktop.locator(`[data-demo=${role}]`).click();
     await desktop.getByRole('button', { name: 'Войти →' }).click();
   };
+  async function checkSearchTyping(page, field, results, emptyText) {
+    await field.pressSequentially('Дюа', { delay: 40 });
+    assert.equal(await field.inputValue(), 'Дюа');
+    await results.getByText(emptyText, { exact: true }).waitFor();
+    assert.ok(
+      await field.evaluate((input) => document.activeElement === input),
+    );
+    await field.press('ArrowLeft');
+    await page.keyboard.insertText('н');
+    assert.equal(await field.inputValue(), 'Дюна');
+    assert.equal(await field.evaluate((input) => input.selectionStart), 3);
+    await results
+      .getByRole('link', { name: 'Дюна', exact: true })
+      .last()
+      .waitFor();
+    assert.equal(await field.evaluate((input) => input.selectionStart), 3);
+  }
+  await visit('/books');
+  await checkSearchTyping(
+    desktop,
+    desktop.getByRole('searchbox'),
+    desktop.locator('#catalog-results'),
+    'По вашему запросу ничего не найдено',
+  );
   await visit('/books/qr/LUMEN-001');
   await heading('Маленький принц');
   await desktop
@@ -85,6 +109,18 @@ try {
   await signIn('admin');
   await heading('Все книги');
   await screenshot(desktop, 'desktop-admin');
+  const adminSearch = desktop.locator('#admin-search');
+  await checkSearchTyping(
+    desktop,
+    adminSearch,
+    desktop.locator('#admin-results'),
+    'Ничего не найдено',
+  );
+  await adminSearch.fill('');
+  await desktop
+    .locator('#admin-results')
+    .getByRole('link', { name: 'Маленький принц' })
+    .waitFor();
   await desktop
     .getByRole('button', { name: 'QR', exact: true })
     .first()
