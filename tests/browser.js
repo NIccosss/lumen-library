@@ -72,7 +72,8 @@ try {
       .waitFor();
     assert.equal(await field.evaluate((input) => input.selectionStart), 3);
   }
-  await visit('/books');
+  await visit('/books/?from=link');
+  await heading('Каталог книг');
   await checkSearchTyping(
     desktop,
     desktop.getByRole('searchbox'),
@@ -93,7 +94,7 @@ try {
     ],
     /application\/pdf/,
   );
-  await visit('/profile');
+  await visit('/profile/');
   await heading('Книги на руках');
   await desktop.getByRole('button', { name: 'Сменить пароль' }).click();
   await desktop.getByLabel('Текущий пароль').fill('lumen');

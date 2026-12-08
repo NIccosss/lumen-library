@@ -33,10 +33,12 @@ let searchTimer;
 let toastTimer;
 let routeVersion = 0;
 const objectUrls = new Set();
-const route = () =>
-  location.hash.slice(1).split('?')[0] ||
-  location.pathname.replace(/^\/(?:lumen-library)(?=\/|$)/, '') ||
-  '/';
+const route = () => {
+  const path =
+    location.hash.slice(1).split('?')[0] ||
+    location.pathname.replace(/^\/(?:lumen-library)(?=\/|$)/, '');
+  return path.replace(/\/+$/, '') || '/';
+};
 const href = (path) => `#${path}`;
 const navigate = (path) => {
   if (location.hash !== href(path)) location.hash = href(path);
