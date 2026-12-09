@@ -33,11 +33,17 @@ let searchTimer;
 let toastTimer;
 let routeVersion = 0;
 const objectUrls = new Set();
+const moduleUrl = new URL(import.meta.url);
+const appRoot = new URL('../', moduleUrl);
 const route = () => {
-  const path =
-    location.hash.slice(1).split('?')[0] ||
-    location.pathname.replace(/^\/(?:lumen-library)(?=\/|$)/, '');
-  return path.replace(/\/+$/, '') || '/';
+  const fragment = location.hash.slice(1).split('?')[0];
+  const path = location.pathname.startsWith(appRoot.pathname)
+    ? '/' + location.pathname.slice(appRoot.pathname.length)
+    : location.pathname;
+  const routePath = (fragment || path).replace(/\/+$/, '');
+  return !routePath || (!fragment && routePath === '/index.html')
+    ? '/'
+    : routePath;
 };
 const href = (path) => `#${path}`;
 const navigate = (path) => {
@@ -62,7 +68,7 @@ const formatDate = (date) =>
         timeZone: 'UTC',
       }).format(new Date(date))
     : '—';
-const base = import.meta.env.BASE_URL;
+const base = appRoot.pathname;
 const placeHolder = `${base}cover.svg`;
 
 function cover(book, alt = '') {
@@ -378,9 +384,8 @@ async function showDialog(action, id) {
   dialog.addEventListener('close', () => dialog.remove());
   dialog.showModal();
   if (action === 'qr') {
-    const url = new URL(location.href);
+    const url = new URL(appRoot);
     url.hash = `/books/qr/${qrCode(book)}`;
-    url.search = '';
     const target = dialog.querySelector('#qr-result');
     try {
       const image = await QRCode.toDataURL(url.href, { width: 256 });

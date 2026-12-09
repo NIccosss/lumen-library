@@ -4,7 +4,8 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 
-const origin = 'http://127.0.0.1:4173';
+const previewBase = process.env.LUMEN_PREVIEW_BASE || '/';
+const origin = 'http://127.0.0.1:4173' + previewBase.replace(/\/$/, '');
 const server = spawn(
   process.execPath,
   [
@@ -15,6 +16,8 @@ const server = spawn(
     '--port',
     '4173',
     '--strictPort',
+    '--base',
+    previewBase,
   ],
   { stdio: 'inherit' },
 );
@@ -24,7 +27,7 @@ try {
   let ready = false;
   for (let attempt = 0; attempt < 50; attempt++) {
     try {
-      ready = (await fetch(origin)).ok;
+      ready = (await fetch(origin + '/')).ok;
     } catch {
       ready = false;
     }
@@ -72,6 +75,8 @@ try {
       .waitFor();
     assert.equal(await field.evaluate((input) => input.selectionStart), 3);
   }
+  await desktop.goto(origin + '/index.html');
+  await desktop.locator('.hero h1').waitFor({ timeout: 3000 });
   await visit('/books/?from=link');
   await heading('Каталог книг');
   await checkSearchTyping(
@@ -127,6 +132,19 @@ try {
     .first()
     .click();
   await desktop.getByRole('link', { name: 'Скачать PNG' }).waitFor();
+  const qrUrl = new URL(
+    await desktop
+      .getByRole('link', { name: 'Страница книги' })
+      .getAttribute('href'),
+  );
+  assert.equal(qrUrl.pathname, previewBase);
+  assert.match(qrUrl.hash, /^#\/books\/qr\/LUMEN-\d+$/);
+  const guest = await browser.newPage();
+  await guest.goto(qrUrl.href);
+  await guest
+    .getByRole('link', { name: 'Войдите, чтобы читать онлайн' })
+    .waitFor();
+  await guest.close();
   await desktop.getByRole('button', { name: 'Закрыть' }).click();
   await desktop.getByRole('link', { name: 'Категории', exact: true }).click();
   await desktop.getByRole('button', { name: '+ Добавить категорию' }).click();
@@ -231,7 +249,7 @@ try {
     isMobile: true,
     hasTouch: true,
   });
-  await mobile.goto(origin);
+  await mobile.goto(origin + '/');
   await mobile.getByRole('button', { name: 'Меню' }).click();
   await mobile
     .locator('#mobile-nav')
