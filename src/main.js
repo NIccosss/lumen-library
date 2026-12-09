@@ -1,70 +1,608 @@
 import './styles.css';
+import { newestFirst } from './api/books.js';
+import QRCode from 'qrcode';
+import { createDemo, daysLeft, readStorage } from './api/library.js';
+import { getFile, removeFiles, saveFile } from './api/files.js';
+import { adminPage, adminDialog } from './admin.js';
+import { home, about } from './intro.js';
 
-const initialBooks = [
-  { id: 1, title: 'Маленький принц', author: 'Антуан де Сент-Экзюпери', category: 'Классика', year: 1943, copies: 4, available: 2, cover: 'https://images.unsplash.com/photo-1544947950-fa07a98d237f?auto=format&fit=crop&w=600&q=80', description: 'Тёплая философская история о дружбе, ответственности и умении видеть сердцем.', added: '2026-10-10' },
-  { id: 2, title: 'Атлант расправил плечи', author: 'Айн Рэнд', category: 'Роман', year: 1957, copies: 3, available: 0, cover: 'https://images.unsplash.com/photo-1511108690759-009324a90311?auto=format&fit=crop&w=600&q=80', description: 'Большой роман о свободе, выборе и цене личной ответственности.', added: '2026-09-14' },
-  { id: 3, title: 'Тихая сила', author: 'Сьюзан Кейн', category: 'Психология', year: 2012, copies: 5, available: 5, cover: 'https://images.unsplash.com/photo-1543002588-bfa74002ed7e?auto=format&fit=crop&w=600&q=80', description: 'Книга о силе интровертов и внимательном отношении к себе.', added: '2026-08-22' },
-  { id: 4, title: 'Дюна', author: 'Фрэнк Герберт', category: 'Фантастика', year: 1965, copies: 2, available: 1, cover: 'https://images.unsplash.com/photo-1532012197267-da84d127e765?auto=format&fit=crop&w=600&q=80', description: 'Эпическая история о пустынной планете, власти и предвидении.', added: '2026-07-30' },
-  { id: 5, title: 'Пикник на обочине', author: 'Аркадий и Борис Стругацкие', category: 'Фантастика', year: 1972, copies: 4, available: 3, cover: 'https://images.unsplash.com/photo-1495446815901-a7297e633e8d?auto=format&fit=crop&w=600&q=80', description: 'Загадочная повесть о Зоне, желаниях и человеческой природе.', added: '2026-06-18' },
-  { id: 6, title: '451 градус по Фаренгейту', author: 'Рэй Брэдбери', category: 'Классика', year: 1953, copies: 3, available: 2, cover: 'https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=600&q=80', description: 'Антиутопия о мире, который разучился читать и задавать вопросы.', added: '2026-05-02' }
-];
-
+const app = document.querySelector('#app');
+const icons = { book: '▣', arrow: '→' };
+const sessionKey = 'lumen-demo-session';
+const demoMode = import.meta.env.VITE_USE_MOCKS !== 'false';
+const api = demoMode ? createDemo() : null;
+const savedUser = readStorage(sessionKey, null);
 const state = {
-  route: location.hash.slice(1) || '/',
-  books: [...initialBooks],
-  category: 'Все категории',
+  user:
+    savedUser &&
+    typeof savedUser.name === 'string' &&
+    ['STUDENT', 'ADMIN'].includes(savedUser.role)
+      ? savedUser
+      : null,
   query: '',
-  sort: 'popular',
-  toast: null,
-  user: JSON.parse(localStorage.getItem('lumen-user') || 'null'),
-  loans: [
-    { id: 1, bookId: 1, due: '2026-11-23', status: 'active', fine: 0 },
-    { id: 2, bookId: 4, due: '2026-11-16', status: 'overdue', fine: 120 }
-  ],
-  adminTab: 'books'
+  category: '',
+  sort: 'title',
+  page: 1,
+  adminQuery: '',
+  adminCategory: '',
+  adminSort: 'title',
+  adminPage: 1,
+  returnTo: null,
 };
+let searchTimer;
+let toastTimer;
+let routeVersion = 0;
+const objectUrls = new Set();
+const moduleUrl = new URL(import.meta.url);
+const appRoot = new URL('../', moduleUrl);
+const route = () => {
+  const fragment = location.hash.slice(1).split('?')[0];
+  const path = location.pathname.startsWith(appRoot.pathname)
+    ? '/' + location.pathname.slice(appRoot.pathname.length)
+    : location.pathname;
+  const routePath = (fragment || path).replace(/\/+$/, '');
+  return !routePath || (!fragment && routePath === '/index.html')
+    ? '/'
+    : routePath;
+};
+const href = (path) => `#${path}`;
+const navigate = (path) => {
+  if (location.hash !== href(path)) location.hash = href(path);
+  else render();
+};
+const esc = (value) =>
+  String(value ?? '').replace(
+    /[&<>'"]/g,
+    (c) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[
+        c
+      ],
+  );
+const findBook = (id) => api.listBooks().find((book) => book.id === Number(id));
+const empty = (text) => `<p class="empty-state">${text}</p>`;
+const qrCode = (book) => `LUMEN-${String(book.id).padStart(3, '0')}`;
+const formatDate = (date) =>
+  date
+    ? new Intl.DateTimeFormat('ru-RU', {
+        dateStyle: 'medium',
+        timeZone: 'UTC',
+      }).format(new Date(date))
+    : '—';
+const base = appRoot.pathname;
+const placeHolder = `${base}cover.svg`;
 
-const categories = ['Все категории', 'Классика', 'Роман', 'Психология', 'Фантастика'];
-const icons = { book: '▣', search: '⌕', arrow: '→', calendar: '◷', check: '✓', lock: '◈', users: '♙', chart: '⌁', menu: '☰' };
-
-function navigate(route) { location.hash = route; }
-function esc(value) { return String(value).replace(/[&<>'"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#039;', '"':'&quot;' }[c])); }
-function getBook(id) { return state.books.find(book => book.id === Number(id)); }
-function isStudent() { return state.user?.role === 'STUDENT'; }
-function isAdmin() { return state.user?.role === 'ADMIN'; }
-function flash(message, type = 'success') { state.toast = { message, type }; render(); setTimeout(() => { state.toast = null; render(); }, 2600); }
-
-function header() {
-  return `<header class="topbar"><a class="brand" href="#/" aria-label="Lumen, на главную"><span class="brand-mark">${icons.book}</span><span>Lumen</span></a><nav class="nav"><a href="#/books">Каталог</a><a href="#/books/1">Новинки</a><a href="#/about">О библиотеке</a></nav><div class="header-actions"><button class="icon-btn mobile-only" aria-label="Меню">${icons.menu}</button>${state.user ? `<button class="user-pill" onclick="navigate('${isAdmin() ? '/admin' : '/profile'}')"><span class="avatar">${state.user.name[0]}</span><span class="desktop-only">${esc(state.user.name)}</span></button>` : `<a class="login-link" href="#/login">Войти</a>`}</div></header>`;
+function cover(book, alt = '') {
+  const remote = /^https:\/\//.test(book.cover || '')
+    ? book.cover
+    : placeHolder;
+  return `<img ${book.coverId ? `data-cover="${book.coverId}"` : ''} src="${esc(remote)}" alt="${esc(alt)}" loading="lazy">`;
 }
 
-function footer() { return `<footer><div class="footer-brand"><span class="brand-mark">${icons.book}</span><strong>Lumen</strong><span>Тихое место для больших историй.</span></div><div class="footer-links"><a href="#/books">Каталог</a><a href="#/about">О библиотеке</a><a href="#/login">Войти</a></div><small>© 2026 Lumen Library</small></footer>`; }
-function shell(content, title = '') { return `${header()}<main class="page">${title ? `<div class="page-heading"><div><p class="eyebrow">LUMEN LIBRARY</p><h1>${title}</h1></div></div>` : ''}${content}</main>${footer()}${state.toast ? `<div class="toast ${state.toast.type}"><span>${state.toast.type === 'error' ? '!' : icons.check}</span>${esc(state.toast.message)}</div>` : ''}`; }
+function shell(content, title = '') {
+  const cabinet = state.user?.role === 'ADMIN' ? '/admin' : '/profile';
+  return `<header class="topbar"><a class="brand" href="#/" aria-label="Lumen, на главную"><span class="brand-mark">▣</span><span>Lumen</span></a><nav class="nav" aria-label="Основное меню"><a href="#/books">Каталог</a><a href="#/about">О библиотеке</a></nav><div class="header-actions"><button class="icon-btn mobile-only" id="mobile-menu" type="button" aria-label="Меню" aria-expanded="false" aria-controls="mobile-nav">☰</button>${state.user ? `<a class="login-link desktop-only" href="${href(cabinet)}">Кабинет</a><button id="logout" type="button" class="btn subtle small">Выйти</button>` : '<a class="login-link" href="#/login">Войти</a>'}</div></header><nav class="mobile-nav" id="mobile-nav" aria-label="Мобильное меню" hidden><a href="#/books">Каталог</a><a href="#/about">О библиотеке</a>${state.user ? `<a href="${href(cabinet)}">Кабинет</a>` : ''}</nav><main class="page">${title ? `<div class="page-heading"><div><p class="eyebrow">LUMEN LIBRARY</p><h1>${esc(title)}</h1></div></div>` : ''}${content}</main><footer><div class="footer-brand"><span class="brand-mark">▣</span><strong>Lumen</strong><span>Тихое место для больших историй.</span></div><div class="footer-links"><a href="#/books">Каталог</a><a href="#/about">О библиотеке</a></div></footer>`;
+}
 
-function home() { return shell(`<section class="hero"><div class="hero-copy"><p class="eyebrow">БИБЛИОТЕКА ДЛЯ ВДОХНОВЕНИЯ</p><h1>Найдите историю,<br><em>к которой хочется</em> вернуться.</h1><p class="lead">Читайте, исследуйте и берите книги с собой. Всё самое важное — в одном спокойном пространстве.</p><div class="hero-actions"><a class="btn primary" href="#/books">Открыть каталог ${icons.arrow}</a><a class="text-link" href="#/about">Как это работает?</a></div><div class="hero-note"><span class="note-icon">✦</span><span><strong>Читают сегодня</strong><br>1 248 студентов уже выбрали книгу</span></div></div><div class="hero-art"><div class="sun"></div><div class="book-stack"><div class="book-card book-a"><span>Дюна</span></div><div class="book-card book-b"><span>Тихая сила</span></div><div class="book-card book-c"><span>Маленький<br>принц</span></div></div><div class="art-caption">ИСТОРИИ, КОТОРЫЕ<br>ОСТАЮТСЯ С ВАМИ</div></div></section><section class="section new-section"><div class="section-head"><div><p class="eyebrow">ПОДБРАНО ДЛЯ ВАС</p><h2>Популярное сейчас</h2></div><a class="text-link" href="#/books">Весь каталог ${icons.arrow}</a></div><div class="book-grid">${state.books.slice(0, 3).map(bookCard).join('')}</div></section><section class="feature-strip"><div><p class="eyebrow">БИБЛИОТЕКА РЯДОМ</p><h2>Чтение без спешки</h2></div><p>Сохраняйте прогресс, следите за сроками возврата и открывайте новые книги в своём ритме.</p><a class="btn outline" href="#/login">Войти в кабинет ${icons.arrow}</a></section>`); }
+function bookCard(book) {
+  const path = href(`/books/${book.id}`);
+  return `<article class="book-card-ui"><a href="${path}" class="cover-wrap">${cover(book, `Обложка книги «${book.title}»`)}<span class="availability ${book.available ? '' : 'out'}">${book.available ? `${book.available} доступно` : 'Все выданы'}</span></a><div class="book-meta"><span class="category">${esc(book.category)}</span><h3><a href="${path}">${esc(book.title)}</a></h3><p>${esc(book.author)}</p><div class="book-bottom"><span>${book.year}</span></div></div></article>`;
+}
 
-function bookCard(book) { return `<article class="book-card-ui"><a href="#/books/${book.id}" class="cover-wrap"><img src="${book.cover}" alt="Обложка книги «${esc(book.title)}»"><span class="availability ${book.available ? '' : 'out'}">${book.available ? `${book.available} доступно` : 'Все выданы'}</span></a><div class="book-meta"><span class="category">${esc(book.category)}</span><h3><a href="#/books/${book.id}">${esc(book.title)}</a></h3><p>${esc(book.author)}</p><div class="book-bottom"><span>${book.year}</span><a class="circle-arrow" href="#/books/${book.id}">${icons.arrow}</a></div></div></article>`; }
+function catalogResults() {
+  const query = state.query.trim().toLowerCase();
+  const books = api
+    .listBooks()
+    .filter(
+      (book) =>
+        (!state.category || book.category === state.category) &&
+        `${book.title} ${book.author}`.toLowerCase().includes(query),
+    )
+    .sort((a, b) =>
+      state.sort === 'new'
+        ? newestFirst(a, b)
+        : a.title.localeCompare(b.title, 'ru'),
+    );
+  const total = Math.max(1, Math.ceil(books.length / 4));
+  const current = Math.min(total, state.page);
+  return `<p class="catalog-summary">Найдено книг: ${books.length}</p>${
+    books.length
+      ? `<div class="book-grid catalog-grid">${books
+          .slice((current - 1) * 4, current * 4)
+          .map(bookCard)
+          .join('')}</div>`
+      : empty('По вашему запросу ничего не найдено')
+  }${total > 1 ? `<nav class="pagination" aria-label="Страницы каталога"><button class="btn subtle" data-page="${current - 1}" ${current === 1 ? 'disabled' : ''}>Назад</button><span>${current} / ${total}</span><button class="btn subtle" data-page="${current + 1}" ${current === total ? 'disabled' : ''}>Далее</button></nav>` : ''}`;
+}
 
-function catalog() { const filtered = state.books.filter(b => (!state.query || `${b.title} ${b.author}`.toLowerCase().includes(state.query.toLowerCase())) && (state.category === 'Все категории' || b.category === state.category)).sort((a,b) => state.sort === 'new' ? b.added.localeCompare(a.added) : a.title.localeCompare(b.title)); return shell(`<div class="catalog-toolbar"><div class="search-box"><span>${icons.search}</span><input id="search" value="${esc(state.query)}" placeholder="Поиск по названию или автору" aria-label="Поиск по названию или автору"></div><select id="category" aria-label="Категория">${categories.map(c => `<option ${state.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select><select id="sort" aria-label="Сортировка"><option value="popular" ${state.sort === 'popular' ? 'selected' : ''}>По названию</option><option value="new" ${state.sort === 'new' ? 'selected' : ''}>Сначала новые</option></select></div><div class="catalog-summary"><p>${filtered.length} книг найдено</p><span>Обновлено сегодня</span></div><div class="book-grid catalog-grid">${filtered.length ? filtered.map(bookCard).join('') : `<div class="empty-state"><span>⌕</span><h3>Ничего не нашли</h3><p>Попробуйте изменить запрос или фильтр.</p></div>`}</div>`, 'Каталог книг'); }
+function catalog() {
+  return shell(
+    `<div class="catalog-toolbar"><div class="search-box"><input id="search" type="search" value="${esc(state.query)}" placeholder="Поиск по названию или автору" aria-label="Поиск по названию или автору"></div><select id="category" aria-label="Категория"><option value="">Все категории</option>${api
+      .listCategories()
+      .map(
+        (name) =>
+          `<option ${name === state.category ? 'selected' : ''}>${esc(name)}</option>`,
+      )
+      .join(
+        '',
+      )}</select><select id="sort" aria-label="Сортировка"><option value="title">По названию</option><option value="new" ${state.sort === 'new' ? 'selected' : ''}>Сначала новые</option></select></div><div id="catalog-results">${catalogResults()}</div>`,
+    'Каталог книг',
+  );
+}
 
-function bookDetail(id) { const book = getBook(id); if (!book) return notFound(); const canRead = isStudent(); return shell(`<div class="detail-layout"><div class="detail-cover"><img src="${book.cover}" alt="Обложка книги «${esc(book.title)}»"><span class="qr-label">QR · LUMEN-${String(book.id).padStart(3,'0')}</span></div><div class="detail-content"><span class="category">${esc(book.category)} · ${book.year}</span><h1>${esc(book.title)}</h1><p class="detail-author">${esc(book.author)}</p><p class="detail-description">${esc(book.description)}</p><div class="detail-info"><div><span>Доступно</span><strong>${book.available} из ${book.copies}</strong></div><div><span>Формат</span><strong>Печатная · PDF</strong></div><div><span>Код книги</span><strong>LUMEN-${String(book.id).padStart(3,'0')}</strong></div></div><div class="detail-actions">${canRead ? `<button class="btn primary" onclick="navigate('/books/${book.id}/read')">Читать онлайн ${icons.arrow}</button>` : `<a class="btn primary" href="#/login">Войти, чтобы читать ${icons.arrow}</a>`}${book.available ? `<button class="btn subtle" onclick="flash('Книга добавлена в список бронирования')">Забронировать</button>` : `<button class="btn subtle" disabled>Нет свободных копий</button>`}</div><p class="login-hint">${canRead ? 'Вы вошли как студент. Приятного чтения!' : 'Для чтения PDF войдите под учётной записью студента.'}</p></div></div>`, ''); }
+function detail(book) {
+  if (!book) return missing();
+  const canRead = book.pdfId || book.demoPdf;
+  const action =
+    state.user?.role === 'STUDENT' && canRead
+      ? `<a class="btn primary" href="#/books/${book.id}/read">Читать онлайн</a>`
+      : !state.user
+        ? `<a class="btn primary" href="#/login" data-read-login="${book.id}">Войдите, чтобы читать онлайн</a>`
+        : `<p>${canRead ? 'Онлайн-чтение доступно студентам.' : 'PDF пока не добавлен.'}</p>`;
+  return shell(
+    `<div class="detail-layout"><div class="detail-cover">${cover(book, `Обложка книги «${book.title}»`)}<span class="qr-label">QR · ${qrCode(book)}</span></div><div class="detail-content"><span class="category">${esc(book.category)} · ${book.year}</span><h1>${esc(book.title)}</h1><p class="detail-author">${esc(book.author)}</p><p class="detail-description">${esc(book.description)}</p><div class="detail-info"><div><span>Доступно</span><strong>${book.available} из ${book.copies}</strong></div><div><span>Формат</span><strong>${canRead ? 'Печатная · PDF' : 'Печатная'}</strong></div></div><div class="detail-actions">${action}</div></div></div>`,
+  );
+}
 
-function reader(id) { const book = getBook(id); if (!book) return notFound(); if (!isStudent()) return forbidden(); return shell(`<div class="reader-head"><a class="back-link" href="#/books/${id}">← К информации о книге</a><span>${esc(book.title)}</span><button class="btn subtle">Сохранить прогресс</button></div><section class="reader"><aside class="reader-sidebar"><span class="eyebrow">СОДЕРЖАНИЕ</span><div class="toc active">Предисловие</div><div class="toc">Глава 1 · Знакомство</div><div class="toc">Глава 2 · Путешествие</div><div class="toc">Глава 3 · Возвращение</div><div class="reader-progress"><span>Ваш прогресс</span><strong>24%</strong><div class="progress"><i style="width:24%"></i></div></div></aside><article class="reader-paper"><p class="paper-kicker">${esc(book.category)} · ${book.year}</p><h1>${esc(book.title)}</h1><p class="paper-author">${esc(book.author)}</p><hr><p>Эта страница — демонстрация встроенного PDF-просмотрщика. Здесь пользователь может продолжить чтение с последней сохранённой страницы.</p><p>У каждой истории есть свой ритм. Иногда достаточно нескольких минут, чтобы остановиться, оглянуться и заметить важное между строк.</p><div class="quote">«Самое главное — то, чего не увидишь глазами.»<small>— из любимых заметок читателей Lumen</small></div><p>Листайте страницы, меняйте масштаб и возвращайтесь к чтению тогда, когда будет удобно.</p><div class="paper-page">Страница 12 <span>·</span> 48</div></article></section></main>${footer()}`); }
+function reader(book) {
+  if (!book) return missing();
+  return shell(
+    `<div class="reader-head"><a class="back-link" href="#/books/${book.id}">← К информации о книге</a><span>${esc(book.title)}</span></div><div id="pdf-view">${book.demoPdf ? pdfFrame(`${base}demo.pdf`, true) : book.pdfId ? '<p role="status">Загружаем PDF…</p>' : empty('PDF пока не добавлен')}</div>`,
+    'Онлайн-чтение',
+  );
+}
 
-function login() { return shell(`<section class="auth-layout"><div class="auth-aside"><p class="eyebrow">ДОБРО ПОЖАЛОВАТЬ</p><h1>Ваше место<br>для <em>чтения</em>.</h1><p>Войдите, чтобы продолжить чтение, видеть свои книги и управлять выдачами.</p><div class="auth-quote">«Книга — это мечта, которую вы держите в руках.»<small>Нил Гейман</small></div></div><form class="auth-card" id="login-form"><div class="form-title"><span class="brand-mark">${icons.book}</span><h2>Вход в Lumen</h2><p>Используйте тестовый аккаунт для входа</p></div><label>Email<input name="email" type="email" placeholder="you@example.com" required></label><label>Пароль<input name="password" type="password" placeholder="••••••••" minlength="4" required></label><div class="demo-accounts"><button type="button" data-demo="student">Студент <span>student@lumen.ru / lumen</span></button><button type="button" data-demo="admin">Администратор <span>admin@lumen.ru / lumen</span></button></div><button class="btn primary full" type="submit">Войти ${icons.arrow}</button><p class="form-foot">Нет самостоятельной регистрации.<br>Аккаунт создаёт администратор.</p></form></section>`, ''); }
+function pdfFrame(url, demo = false) {
+  return `${demo ? '<p>Демонстрационный PDF, не полный текст книги.</p>' : ''}<p><a class="text-link" href="${esc(url)}" target="_blank" rel="noopener">Открыть PDF отдельно</a></p><iframe class="pdf-frame" src="${esc(url)}" title="Просмотр PDF"></iframe>`;
+}
 
-function profile() { if (!state.user) return redirectLogin(); const active = state.loans.filter(l => l.status !== 'returned'); return shell(`<section class="profile-top"><div class="profile-avatar">${state.user.name[0]}</div><div><p class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</p><h1>Привет, ${esc(state.user.name.split(' ')[0])}</h1><p>Ваше чтение — в спокойном темпе.</p></div><button class="btn subtle" id="logout">Выйти</button></section><div class="profile-grid"><section class="panel loans-panel"><div class="panel-head"><div><p class="eyebrow">СЕЙЧАС У ВАС</p><h2>Книги на руках</h2></div><span class="count-badge">${active.length}</span></div>${active.map(loanRow).join('')}</section><aside class="panel status-panel"><p class="eyebrow">ВАШ СТАТУС</p><h2>Читатель</h2><div class="status-item"><span>Книг прочитано</span><strong>12</strong></div><div class="status-item"><span>Дней до возврата</span><strong>${Math.max(0, Math.ceil((new Date(active[0].due)-new Date())/86400000))}</strong></div><div class="status-item"><span>Текущие штрафы</span><strong class="${active.some(l=>l.fine) ? 'warn' : ''}">${active.reduce((sum,l)=>sum+l.fine,0)} ₽</strong></div><button class="btn outline full" onclick="navigate('/books')">Найти новую книгу ${icons.arrow}</button></aside></div><section class="panel history-panel"><div class="panel-head"><div><p class="eyebrow">ИСТОРИЯ</p><h2>Недавно возвращено</h2></div></div><div class="history-row"><span class="history-dot">✓</span><div><strong>Тихая сила</strong><small>Возвращено 2 ноября 2026</small></div><span class="tag green">Вовремя</span></div><div class="history-row"><span class="history-dot">✓</span><div><strong>Пикник на обочине</strong><small>Возвращено 18 октября 2026</small></div><span class="tag green">Вовремя</span></div></section>`, ''); }
-function loanRow(loan) { const b = getBook(loan.bookId); return `<div class="loan-row"><img src="${b.cover}" alt=""><div><strong>${esc(b.title)}</strong><small>${esc(b.author)}</small></div><div class="loan-due ${loan.status === 'overdue' ? 'overdue' : ''}"><span>${loan.status === 'overdue' ? 'Просрочено' : 'Вернуть до'}</span><strong>${new Date(loan.due).toLocaleDateString('ru-RU', { day:'numeric', month:'short' })}</strong></div><a class="circle-arrow" href="#/books/${b.id}/read">${icons.arrow}</a></div>`; }
+function login() {
+  return shell(
+    `<section class="auth-layout"><div class="auth-aside"><p class="eyebrow">ДОБРО ПОЖАЛОВАТЬ</p><h1>Ваше место<br>для <em>чтения</em>.</h1><p>Войдите, чтобы видеть свои книги или управлять выдачами.</p></div><form class="auth-card" id="login-form"><div class="form-title"><span class="brand-mark">▣</span><h2>Вход в Lumen</h2><p>Используйте тестовый аккаунт для входа</p></div><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required></label><p class="form-error" role="alert" hidden></p><div class="demo-accounts"><button type="button" data-demo="student">Студент <span>student@lumen.ru / lumen</span></button><button type="button" data-demo="admin">Администратор <span>admin@lumen.ru / lumen</span></button></div><button class="btn primary full" type="submit">Войти →</button><p class="form-foot">Аккаунт создаёт администратор.</p></form></section>`,
+  );
+}
 
-function admin() { if (!isAdmin()) return forbidden(); const tabs = [['books','Книги'],['categories','Категории'],['students','Студенты'],['loans','Выдача и возврат']]; return shell(`<section class="admin-welcome"><div><p class="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</p><h1>Добрый день, ${esc(state.user.name.split(' ')[0])}</h1><p>Управляйте библиотекой в одном месте.</p></div><button class="btn subtle" id="logout">Выйти</button></section><div class="stats-grid"><div class="stat-card"><span>${icons.book}</span><p>Всего книг</p><strong>${state.books.length}</strong><small>+2 за месяц</small></div><div class="stat-card"><span>${icons.users}</span><p>На руках</p><strong>37</strong><small>из 86 копий</small></div><div class="stat-card"><span>${icons.chart}</span><p>Должников</p><strong>8</strong><small class="warn">2 требуют внимания</small></div><div class="stat-card"><span>₽</span><p>Штрафы</p><strong>4 280 ₽</strong><small>неоплачено</small></div></div><section class="admin-panel panel"><div class="tabs">${tabs.map(([id,label]) => `<button class="tab ${state.adminTab === id ? 'active' : ''}" data-tab="${id}">${label}</button>`).join('')}</div>${adminTabContent()}</section>`, ''); }
-function adminTabContent() { if (state.adminTab === 'books') return `<div class="table-head"><div><h2>Все книги</h2><p>Управление каталогом библиотеки</p></div><button class="btn primary" id="add-book">+ Добавить книгу</button></div><div class="table-wrap"><table><thead><tr><th>Книга</th><th>Категория</th><th>Копии</th><th>Статус</th><th></th></tr></thead><tbody>${state.books.map(b=>`<tr><td><div class="table-book"><img src="${b.cover}" alt=""><span><strong>${esc(b.title)}</strong><small>${esc(b.author)}</small></span></div></td><td>${esc(b.category)}</td><td>${b.available} / ${b.copies}</td><td><span class="tag ${b.available ? 'green' : 'yellow'}">${b.available ? 'Доступна' : 'Выдана'}</span></td><td><button class="more-btn" data-edit="${b.id}">•••</button></td></tr>`).join('')}</tbody></table></div>`; if (state.adminTab === 'categories') return `<div class="table-head"><div><h2>Категории</h2><p>Группируйте книги для удобного поиска</p></div><button class="btn primary" onclick="flash('Форма создания категории откроется в подключённом API')">+ Добавить категорию</button></div><div class="category-list">${categories.slice(1).map((c,i)=>`<div><span class="category-dot dot-${i}"></span><strong>${c}</strong><span>${state.books.filter(b=>b.category===c).length} книг</span><button class="more-btn">•••</button></div>`).join('')}</div>`; if (state.adminTab === 'students') return `<div class="table-head"><div><h2>Студенты</h2><p>Добавление, блокировка и история выдач</p></div><button class="btn primary" onclick="flash('Новый студент будет создан после подключения API')">+ Добавить студента</button></div><div class="student-list"><div class="student-row"><span class="avatar">АК</span><div><strong>Анна Ким</strong><small>anna@lumen.ru · ИТ-21</small></div><span class="tag green">Активен</span><button class="more-btn">•••</button></div><div class="student-row"><span class="avatar lilac">ДМ</span><div><strong>Дмитрий Морозов</strong><small>dmitry@lumen.ru · ДИЗ-22</small></div><span class="tag red">Заблокирован</span><button class="more-btn">•••</button></div></div>`; return `<div class="table-head"><div><h2>Выдача и возврат</h2><p>Активные выдачи и должники</p></div><button class="btn primary" onclick="flash('Выдача книги будет сохранена через API')">+ Оформить выдачу</button></div><div class="loan-admin-list">${state.loans.map(l=>{const b=getBook(l.bookId);return `<div class="admin-loan"><div><strong>${b.title}</strong><small>Анна Ким · до ${l.due}</small></div><span class="tag ${l.status==='overdue'?'red':'green'}">${l.status==='overdue'?'Просрочено':'Активна'}</span><button class="btn subtle small" onclick="flash('Возврат отмечен, штраф рассчитан сервером')">Принять возврат</button></div>`}).join('')}</div>`; }
+function profile() {
+  const loans = api.listLoans().filter((loan) => loan.userId === state.user.id);
+  const active = loans.filter((loan) => !loan.returned);
+  const history = loans
+    .filter((loan) => loan.returned)
+    .sort((a, b) => b.returned.localeCompare(a.returned));
+  const total = loans
+    .filter((loan) => !loan.paid)
+    .reduce((sum, loan) => sum + loan.fine, 0);
+  return shell(
+    `<section class="profile-top"><div class="profile-avatar">${esc(state.user.name[0])}</div><div><p class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</p><h1>${esc(state.user.name)}</h1><p>${esc(state.user.email)} · ${esc(state.user.group)}</p></div><button type="button" class="btn subtle" data-action="password">Сменить пароль</button></section><div class="profile-grid"><section class="panel loans-panel"><h2>Книги на руках</h2>${
+      active
+        .map((loan) => {
+          const left = daysLeft(loan.due);
+          return `<div class="loan-row"><div><strong><a href="#/books/${loan.bookId}">${esc(loan.title)}</a></strong><small>Выдана ${formatDate(loan.issued)}</small></div><span class="tag ${left < 0 ? 'red' : left <= 3 ? 'yellow' : 'green'}">${left < 0 ? 'Просрочено' : 'Вернуть'}: ${formatDate(loan.due)}</span></div>`;
+        })
+        .join('') || empty('У вас пока нет книг')
+    }</section><aside class="panel status-panel"><h2>Текущие штрафы</h2><strong>${total} ₽</strong></aside></div><section class="panel history-panel"><h2>История выдач</h2>${history.map((loan) => `<div class="history-row"><div><strong>${esc(loan.title)}</strong><small>Выдана ${formatDate(loan.issued)} · возвращена ${formatDate(loan.returned)}</small></div></div>`).join('') || empty('Вы ещё не возвращали книги')}</section>`,
+  );
+}
 
-function about() { return shell(`<section class="about-card"><p class="eyebrow">О БИБЛИОТЕКЕ</p><h1>Место, где можно<br><em>замедлиться.</em></h1><p class="lead">Lumen — учебная библиотека для тех, кто любит хорошие истории и ясные интерфейсы. Мы помогаем находить книги, брать их без лишних шагов и возвращаться к чтению в удобный момент.</p><div class="about-stats"><div><strong>4 800+</strong><span>книг в каталоге</span></div><div><strong>1 248</strong><span>активных читателей</span></div><div><strong>08:00—22:00</strong><span>работаем каждый день</span></div></div></section>`, ''); }
-function notFound() { return shell(`<div class="empty-state large"><span>404</span><h2>Страница не найдена</h2><p>Похоже, такой страницы пока нет.</p><a class="btn primary" href="#/">На главную ${icons.arrow}</a></div>`, ''); }
-function forbidden() { return shell(`<div class="empty-state large"><span>${icons.lock}</span><h2>Нет доступа</h2><p>Войдите с подходящей ролью, чтобы открыть эту страницу.</p><a class="btn primary" href="#/login">Перейти ко входу ${icons.arrow}</a></div>`, ''); }
-function redirectLogin() { navigate('/login'); return ''; }
+const missing = () =>
+  shell(
+    '<div class="empty-state large"><span>404</span><h2>Страница не найдена</h2><a class="btn primary" href="#/">На главную</a></div>',
+  );
+const forbidden = () =>
+  shell(
+    '<div class="empty-state large"><span>403</span><h2>Нет доступа</h2><a class="btn primary" href="#/">На главную</a></div>',
+  );
+const adminPattern = /^\/admin(?:\/(books|categories|students|loans))?\/?$/;
 
-function render() { const path = state.route; let html = path === '/' ? home() : path === '/books' ? catalog() : path === '/login' ? login() : path === '/profile' ? profile() : path === '/admin' ? admin() : path === '/about' ? about() : path.startsWith('/books/') && path.endsWith('/read') ? reader(path.split('/')[2]) : path.startsWith('/books/') ? bookDetail(path.split('/')[2]) : notFound(); document.querySelector('#app').innerHTML = html; bind(); }
-function bind() { document.querySelector('#search')?.addEventListener('input', e => { state.query = e.target.value; render(); document.querySelector('#search')?.focus(); }); document.querySelector('#category')?.addEventListener('change', e => { state.category = e.target.value; render(); }); document.querySelector('#sort')?.addEventListener('change', e => { state.sort = e.target.value; render(); }); document.querySelector('#login-form')?.addEventListener('submit', e => { e.preventDefault(); const data = new FormData(e.target); const email = data.get('email'); const role = email === 'admin@lumen.ru' ? 'ADMIN' : email === 'student@lumen.ru' ? 'STUDENT' : null; if (!role || data.get('password') !== 'lumen') { flash('Неверный логин или пароль', 'error'); return; } state.user = { name: role === 'ADMIN' ? 'Мария Орлова' : 'Алексей Смирнов', role }; localStorage.setItem('lumen-user', JSON.stringify(state.user)); flash('Вы вошли в систему'); setTimeout(() => navigate(role === 'ADMIN' ? '/admin' : '/profile'), 500); }); document.querySelectorAll('[data-demo]').forEach(btn => btn.addEventListener('click', () => { const admin = btn.dataset.demo === 'admin'; document.querySelector('[name=email]').value = admin ? 'admin@lumen.ru' : 'student@lumen.ru'; document.querySelector('[name=password]').value = 'lumen'; })); document.querySelector('#logout')?.addEventListener('click', () => { state.user = null; localStorage.removeItem('lumen-user'); flash('Вы вышли из аккаунта'); navigate('/'); }); document.querySelectorAll('[data-tab]').forEach(btn => btn.addEventListener('click', () => { state.adminTab = btn.dataset.tab; render(); })); document.querySelector('#add-book')?.addEventListener('click', () => flash('Форма добавления книги будет подключена к API')); document.querySelectorAll('[data-edit]').forEach(btn => btn.addEventListener('click', () => flash('Редактирование книги будет подключено к API'))); }
-window.addEventListener('hashchange', () => { state.route = location.hash.slice(1) || '/'; render(); }); window.navigate = navigate; window.flash = flash; render();
+function screen(path) {
+  if (!api)
+    return shell(
+      empty(
+        'Режим API пока не подключён. Для локального запуска укажите VITE_USE_MOCKS=true.',
+      ),
+      'API недоступен',
+    );
+  if (path === '/') return home(shell, api, bookCard, icons);
+  if (path === '/about') return about(shell);
+  if (path === '/books') return catalog();
+  if (path === '/login') return login();
+  if (path === '/profile')
+    return state.user?.role === 'STUDENT' ? profile() : forbidden();
+  const admin = path.match(adminPattern);
+  if (admin)
+    return state.user?.role === 'ADMIN'
+      ? shell(
+          adminPage(
+            admin[1] || 'books',
+            api,
+            esc,
+            state.adminQuery,
+            state.adminCategory,
+            state.adminSort,
+            state.adminPage,
+          ),
+        )
+      : forbidden();
+  const code = path.match(/^\/books\/qr\/(LUMEN-\d+)\/?$/i)?.[1];
+  if (code)
+    return detail(
+      api.listBooks().find((book) => qrCode(book) === code.toUpperCase()),
+    );
+  const book = path.match(/^\/books\/(\d+)(\/read)?\/?$/);
+  if (book)
+    return book[2]
+      ? state.user?.role === 'STUDENT'
+        ? reader(findBook(book[1]))
+        : forbidden()
+      : detail(findBook(book[1]));
+  return missing();
+}
 
+function render() {
+  const version = ++routeVersion;
+  for (const url of objectUrls) URL.revokeObjectURL(url);
+  objectUrls.clear();
+  const path = route();
+  if (
+    api &&
+    state.user?.role === 'STUDENT' &&
+    !api
+      .listStudents()
+      .some((student) => student.id === state.user.id && !student.blocked)
+  )
+    clearSession();
+  if (
+    api &&
+    !state.user &&
+    (/^\/admin(?:\/|$)/.test(path) ||
+      path === '/profile' ||
+      /^\/books\/\d+\/read\/?$/.test(path))
+  ) {
+    state.returnTo = path;
+    navigate('/login');
+    return;
+  }
+  if (api && state.user && path === '/login') {
+    navigate(state.user.role === 'ADMIN' ? '/admin' : '/profile');
+    return;
+  }
+  app.innerHTML = screen(path);
+  loadCovers(app, version);
+  const pdfView = document.querySelector('#pdf-view');
+  const pdf = pdfView && findBook(path.match(/^\/books\/(\d+)/)?.[1])?.pdfId;
+  if (pdf)
+    getFile(pdf)
+      .then((blob) => {
+        if (version !== routeVersion) return;
+        pdfView.innerHTML = blob
+          ? pdfFrame(blobUrl(blob))
+          : empty('Файл не найден');
+      })
+      .catch(() => {
+        if (pdfView.isConnected)
+          pdfView.innerHTML = empty('Не удалось открыть PDF');
+      });
+}
+
+function blobUrl(blob) {
+  const url = URL.createObjectURL(blob);
+  objectUrls.add(url);
+  return url;
+}
+function loadCovers(container, version = routeVersion) {
+  for (const image of container.querySelectorAll('img')) {
+    image.addEventListener(
+      'error',
+      () => {
+        if (!image.src.endsWith('/cover.svg')) image.src = placeHolder;
+      },
+      { once: true },
+    );
+    if (image.dataset.cover)
+      getFile(Number(image.dataset.cover))
+        .then((blob) => {
+          if (blob && version === routeVersion && image.isConnected)
+            image.src = blobUrl(blob);
+        })
+        .catch(() => {});
+  }
+}
+function flash(message) {
+  clearTimeout(toastTimer);
+  const old = document.querySelector('#notice');
+  old?.remove();
+  const toast = document.createElement('div');
+  toast.id = 'notice';
+  toast.className = 'toast success';
+  toast.setAttribute('role', 'status');
+  toast.textContent = message;
+  document.body.append(toast);
+  toastTimer = setTimeout(() => toast.remove(), 2800);
+}
+function clearSession() {
+  state.user = null;
+  localStorage.removeItem(sessionKey);
+}
+function errorIn(form, message) {
+  const error = form.querySelector('.form-error');
+  error.textContent = message;
+  error.hidden = false;
+}
+function refreshResults() {
+  const results = document.querySelector('#catalog-results');
+  if (results) {
+    for (const image of results.querySelectorAll('img[src^="blob:"]')) {
+      URL.revokeObjectURL(image.src);
+      objectUrls.delete(image.src);
+    }
+    results.innerHTML = catalogResults();
+    loadCovers(results);
+  }
+  const admin = document.querySelector('#admin-results');
+  if (admin) {
+    const template = document.createElement('template');
+    const tab = route().match(adminPattern)?.[1] || 'books';
+    template.innerHTML = adminPage(
+      tab,
+      api,
+      esc,
+      state.adminQuery,
+      state.adminCategory,
+      state.adminSort,
+      state.adminPage,
+    );
+    admin.replaceWith(template.content.querySelector('#admin-results'));
+  }
+}
+function updateSearch(key, input) {
+  state[key] = input.value;
+  state[key === 'query' ? 'page' : 'adminPage'] = 1;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(refreshResults, 320);
+}
+
+async function showDialog(action, id) {
+  const book = findBook(id);
+  const passwordPrompt = [
+    'Сменить пароль',
+    '<label>Текущий пароль<input type="password" name="current" autocomplete="current-password" required></label><label>Новый пароль<input type="password" name="password" minlength="4" maxlength="128" autocomplete="new-password" required></label><label>Повторите новый пароль<input type="password" name="repeat" autocomplete="new-password" required></label>',
+    'Сохранить',
+  ];
+  const data =
+    action === 'password'
+      ? passwordPrompt
+      : action === 'qr' && book
+        ? [
+            'QR-код книги',
+            '<div id="qr-result" role="status">Создаём QR-код…</div>',
+          ]
+        : adminDialog(action, id, api, esc, formatDate);
+  if (!data) return;
+  const [title, content, submit] = data;
+  const dialog = document.createElement('dialog');
+  dialog.setAttribute('aria-labelledby', 'dialog-title');
+  dialog.innerHTML = `<form data-dialog="${action}" data-id="${id ?? ''}"><h2 id="dialog-title">${esc(title)}</h2>${content}<p class="form-error" role="alert" hidden></p><div class="dialog-actions"><button class="btn subtle" type="button" data-close>${submit ? 'Отмена' : 'Закрыть'}</button>${submit ? `<button class="btn primary" type="submit">${submit}</button>` : ''}</div></form>`;
+  app.append(dialog);
+  dialog.addEventListener('close', () => dialog.remove());
+  dialog.showModal();
+  if (action === 'qr') {
+    const url = new URL(appRoot);
+    url.hash = `/books/qr/${qrCode(book)}`;
+    const target = dialog.querySelector('#qr-result');
+    try {
+      const image = await QRCode.toDataURL(url.href, { width: 256 });
+      target.innerHTML = `<img src="${image}" alt="QR-код для книги"><p><a href="${esc(url.href)}">Страница книги</a> · <a href="${image}" download="${qrCode(book)}.png">Скачать PNG</a></p>`;
+    } catch {
+      target.textContent = 'Не удалось создать QR-код';
+    }
+  }
+}
+
+function validateFiles(coverFile, pdfFile) {
+  if (
+    coverFile?.size &&
+    (!['image/png', 'image/jpeg', 'image/webp'].includes(coverFile.type) ||
+      coverFile.size > 5e6)
+  )
+    throw Error('Обложка: PNG, JPEG или WebP до 5 МБ');
+  if (
+    pdfFile?.size &&
+    (pdfFile.type !== 'application/pdf' || pdfFile.size > 30e6)
+  )
+    throw Error('Книга: файл PDF до 30 МБ');
+}
+
+async function saveBook(id, formData, value) {
+  const previous = findBook(id);
+  const { title, author, category, description, year, copies } =
+    Object.fromEntries(
+      ['title', 'author', 'category', 'description', 'year', 'copies'].map(
+        (key) => [key, value(key)],
+      ),
+    );
+  const fields = {
+    title,
+    author,
+    category,
+    description,
+    year: Number(year),
+    copies: Number(copies),
+  };
+  const coverFile = formData.get('cover');
+  const pdfFile = formData.get('pdf');
+  validateFiles(coverFile, pdfFile);
+  if (pdfFile?.size && (await pdfFile.slice(0, 5).text()) !== '%PDF-')
+    throw Error('Выберите настоящий файл PDF');
+  try {
+    if (coverFile?.size) fields.coverId = await saveFile(coverFile);
+    if (pdfFile?.size) {
+      fields.pdfId = await saveFile(pdfFile);
+      fields.demoPdf = false;
+    }
+    api.upsertBook(id, fields);
+  } catch (error) {
+    await removeFiles(fields.coverId, fields.pdfId);
+    throw error;
+  }
+  await removeFiles(
+    fields.coverId && previous?.coverId,
+    fields.pdfId && previous?.pdfId,
+  );
+}
+
+async function submitDialog(form) {
+  const action = form.dataset.dialog;
+  const id = form.dataset.id ? Number(form.dataset.id) : null;
+  const formData = new FormData(form);
+  const value = (name) => String(formData.get(name) ?? '').trim();
+  const category = api.listCategories()[id];
+  const button = form.querySelector('[type=submit]');
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  try {
+    if (action === 'book') await saveBook(id, formData, value);
+    else if (action === 'delete-book') {
+      const book = findBook(id);
+      api.deleteBook(id);
+      await removeFiles(book?.coverId, book?.pdfId);
+    } else if (action === 'category') api.saveCategory(category, value('name'));
+    else if (action === 'delete-category') api.deleteCategory(category);
+    else if (action === 'student')
+      api.addStudent({
+        name: value('name'),
+        email: value('email'),
+        group: value('group'),
+        password: String(formData.get('password')),
+      });
+    else if (action === 'block') api.toggleStudent(id);
+    else if (action === 'issue')
+      api.issue(
+        Number(value('userId')),
+        Number(value('bookId')),
+        Number(value('days')),
+      );
+    else if (action === 'return') api.returnLoan(id);
+    else if (action === 'pay') api.payFine(id);
+    else if (action === 'password') {
+      if (formData.get('password') !== formData.get('repeat'))
+        throw Error('Пароли не совпадают');
+      api.changePassword(
+        state.user.id,
+        formData.get('current'),
+        formData.get('password'),
+      );
+    }
+    if (
+      state.adminCategory &&
+      !api.listCategories().includes(state.adminCategory)
+    )
+      state.adminCategory = '';
+    if (state.category && !api.listCategories().includes(state.category))
+      state.category = '';
+    form.closest('dialog').close();
+    render();
+    flash('Готово');
+  } catch (error) {
+    errorIn(form, error.message);
+    button.disabled = false;
+  }
+}
+
+app.addEventListener('click', (event) => {
+  const target = event.target.closest('button, a');
+  if (!target) return;
+  if (target.id === 'mobile-menu') {
+    const menu = document.querySelector('#mobile-nav');
+    menu.hidden = !menu.hidden;
+    target.setAttribute('aria-expanded', String(!menu.hidden));
+  }
+  if (target.id === 'logout') {
+    clearSession();
+    state.returnTo = null;
+    navigate('/');
+    flash('Вы вышли из аккаунта');
+  }
+  if (target.dataset.demo) {
+    const form = target.closest('form');
+    form.elements.email.value = `${target.dataset.demo}@lumen.ru`;
+    form.elements.password.value = 'lumen';
+  }
+  if (target.dataset.readLogin)
+    state.returnTo = `/books/${target.dataset.readLogin}/read`;
+  if (target.dataset.page) {
+    state.page = Number(target.dataset.page);
+    refreshResults();
+  }
+  if (target.dataset.adminPage) {
+    state.adminPage = Number(target.dataset.adminPage);
+    refreshResults();
+  }
+  if (target.hasAttribute('data-close')) target.closest('dialog').close();
+  if (
+    target.dataset.action &&
+    (state.user?.role === 'ADMIN' ||
+      (target.dataset.action === 'password' && state.user?.role === 'STUDENT'))
+  ) {
+    const id = target.dataset.id === '' ? null : Number(target.dataset.id);
+    showDialog(target.dataset.action, id);
+  }
+});
+app.addEventListener('input', (event) => {
+  const input = event.target;
+  if (input.id === 'search') updateSearch('query', input);
+  if (input.id === 'admin-search') updateSearch('adminQuery', input);
+  if (input.id === 'loan-student-search') {
+    const select = input.form.elements.userId;
+    for (const option of select.options)
+      option.hidden =
+        option.value !== '' &&
+        !option.text.toLowerCase().includes(input.value.toLowerCase().trim());
+    if (select.selectedOptions[0]?.hidden) select.value = '';
+  }
+});
+app.addEventListener('change', (event) => {
+  const key = {
+    category: 'category',
+    sort: 'sort',
+    'admin-category': 'adminCategory',
+    'admin-sort': 'adminSort',
+  }[event.target.id];
+  if (!key) return;
+  state[key] = event.target.value;
+  state[key.startsWith('admin') ? 'adminPage' : 'page'] = 1;
+  refreshResults();
+});
+app.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const form = event.target;
+  if (form.dataset.dialog) {
+    submitDialog(form);
+  } else if (form.id === 'login-form') {
+    try {
+      const user = api.login(
+        form.elements.email.value,
+        form.elements.password.value,
+      );
+      localStorage.setItem(sessionKey, JSON.stringify(user));
+      state.user = user;
+      const redirect =
+        user.role === 'ADMIN'
+          ? '/admin'
+          : state.returnTo?.startsWith('/books/')
+            ? state.returnTo
+            : '/profile';
+      state.returnTo = null;
+      navigate(redirect);
+      flash('Вы вошли в систему');
+    } catch (error) {
+      errorIn(form, error.message);
+    }
+  }
+});
+
+window.addEventListener('hashchange', () => {
+  clearTimeout(searchTimer);
+  state.adminQuery = '';
+  state.adminPage = 1;
+  render();
+  window.scrollTo(0, 0);
+});
+render();
