@@ -6,3 +6,16 @@
 /* Keep Cyrillic search text left-to-right in every browser locale. */
 .search-box input{direction:ltr;text-align:left;unicode-bidi:plaintext}
 
+@media(max-width:800px){
+  header.topbar{position:relative}
+  .nav.open{display:flex;position:absolute;top:100%;left:0;right:0;z-index:10;
+    flex-direction:column;gap:0;margin:0;padding:12px 20px;background:var(--paper);
+    border-bottom:1px solid var(--line);box-shadow:0 10px 20px rgba(30,20,20,.08)}
+  .nav.open a{padding:12px 4px}
+}
+@media(max-width:480px){
+  .loan-row{grid-template-columns:42px minmax(0,1fr) auto;gap:10px}
+  .loan-due{display:block;grid-column:2 / 4;white-space:normal;font-size:11px}
+}
+
+
