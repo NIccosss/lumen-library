@@ -10,4 +10,3 @@ export async function getBooks() {
   if (!Array.isArray(data)) throw new Error('Сервер вернул неверный формат каталога');
   return data;
 }
-

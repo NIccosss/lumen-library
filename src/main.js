@@ -304,4 +304,3 @@ getBooks()
     state.catalogLoaded = true;
     render();
   });
-
