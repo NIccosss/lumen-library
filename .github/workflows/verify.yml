@@ -13,15 +13,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-audit --no-fund
-      - run: npm run format
+      - run: npm ci --no-audit --no-fund
+      - run: npm run format:check
       - run: npm run lint
       - run: npm run build
-      - name: Return formatted files for review
-        run: |
-          tar -czf formatted.tgz src package-lock.json
-          echo 'FORMATTED_START'
-          base64 -w180 formatted.tgz
-          echo
-          echo 'FORMATTED_END'
 
