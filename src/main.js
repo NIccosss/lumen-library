@@ -288,6 +288,7 @@ function bind() {
 }
 window.addEventListener('hashchange', () => {
   state.route = location.hash.slice(1) || '/';
+  state.menuOpen = false;
   render();
 });
 window.navigate = navigate;
