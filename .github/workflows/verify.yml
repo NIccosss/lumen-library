@@ -1,0 +1,27 @@
+name: Verify frontend
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm run format
+      - run: npm run lint
+      - run: npm run build
+      - name: Return formatted files for review
+        run: |
+          tar -czf formatted.tgz src package-lock.json
+          echo 'FORMATTED_START'
+          base64 -w0 formatted.tgz
+          echo
+          echo 'FORMATTED_END'
+
