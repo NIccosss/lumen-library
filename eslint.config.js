@@ -1,10 +1,13 @@
+import react from 'eslint-plugin-react';
 export default [
   {
     ignores: ['dist/**', 'node_modules/**'],
   },
   {
-    files: ['src/**/*.js'],
+    files: ['src/**/*.{js,jsx}'],
+    plugins: { react },
     languageOptions: {
+      parserOptions: {ecmaFeatures:{jsx:true}},
       ecmaVersion: 'latest',
       sourceType: 'module',
       globals: {
@@ -19,6 +22,8 @@ export default [
       },
     },
     rules: {
+      'react/jsx-uses-react':'error',
+      'react/jsx-uses-vars':'error',
       'no-undef': 'error',
       'no-unused-vars': 'warn',
       'no-constant-condition': 'error',
