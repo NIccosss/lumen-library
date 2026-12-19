@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 
@@ -33,17 +33,28 @@ export function Catalog({ books }) {
   const [query, search] = useState('');
   const [category, choose] = useState('');
   const [sort, order] = useState('title');
+  const [page, setPage] = useState(1);
+  const [term, setTerm] = useState('');
+  // При быстром наборе отменяем предыдущий таймер поиска.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setTerm(query);
+      setPage(1);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [query]);
   const results = books
     .filter(
       (b) =>
         (!category || b.category === category) &&
-        (b.title + ' ' + b.author).toLowerCase().includes(query.trim().toLowerCase()),
+        (b.title + ' ' + b.author).toLowerCase().includes(term.trim().toLowerCase()),
     )
     .sort((a, b) =>
       sort === 'new' ? String(b.added).localeCompare(String(a.added)) : a.title.localeCompare(b.title, 'ru'),
     );
   return (
     <section className="py-12">
+      <p className="eyebrow">Коллекция Lumen</p>
       <h1>Каталог книг</h1>
       <div className="catalog-toolbar">
         <div className="search-box">
@@ -55,7 +66,14 @@ export function Catalog({ books }) {
             onChange={(e) => search(e.target.value)}
           />
         </div>
-        <select aria-label="Категория" value={category} onChange={(e) => choose(e.target.value)}>
+        <select
+          aria-label="Категория"
+          value={category}
+          onChange={(e) => {
+            choose(e.target.value);
+            setPage(1);
+          }}
+        >
           <option value="">Все категории</option>
           {[...new Set(books.map((b) => b.category))].map((c) => (
             <option key={c}>{c}</option>
@@ -67,14 +85,30 @@ export function Catalog({ books }) {
         </select>
       </div>
       <p aria-live="polite">{results.length ? 'Найдено книг — ' + results.length : 'Ничего не найдено'}</p>
-      <Grid books={results} />
+      <Grid books={results.slice((page - 1) * 3, page * 3)} />
+      {results.length > 3 && (
+        <div className="flex justify-center gap-2 mt-8">
+          {Array.from({ length: Math.ceil(results.length / 3) }, (_, i) => (
+            <button
+              key={i}
+              className={'btn ' + (page === i + 1 ? 'primary' : 'subtle')}
+              onClick={() => setPage(i + 1)}
+            >
+              {i + 1}
+            </button>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
 export function Detail({ books, user, read = false }) {
   // Параметр маршрута всегда строка. QR ведёт на публичную карточку даже без входа.
-  const { id } = useParams();
-  const b = books.find((book) => String(book.id) === id);
+  const { id: routeId, code } = useParams();
+  const b = books.find((book) =>
+    code ? String(book.qrCode ?? book.id) === code : String(book.id) === routeId,
+  );
+  const id = b?.id;
   const key = 'progress:' + user?.email + ':' + id;
   const [page, setPage] = useState(() => Number(localStorage.getItem(key) || 1));
   const [reserved, reserve] = useState(false);
@@ -82,13 +116,15 @@ export function Detail({ books, user, read = false }) {
   if (read)
     return (
       <section className="reader">
-        <aside>
+        <aside className="reader-progress">
           <Link to={'/books/' + id}>← К книге</Link>
           <p>Страница {page} из 2</p>
           <progress value={page} max="2" />
         </aside>
         <article className="reader-paper">
+          <p className="paper-kicker">Фрагмент · {b.author}</p>
           <h2>{b.title}</h2>
+          <hr />
           <p>
             {page === 1 ? b.description : 'Конец демонстрационного фрагмента. Полный текст пока недоступен.'}
           </p>
@@ -115,18 +151,18 @@ export function Detail({ books, user, read = false }) {
         </span>
         <h1>{b.title}</h1>
         <p>{b.author}</p>
-        <p>{b.description}</p>
+        <p className="detail-description">{b.description}</p>
         <p>
           Доступно {b.available} из {b.copies}
         </p>
         <div className="flex flex-wrap gap-3">
           {user?.role === 'STUDENT' ? (
-            <Link className="btn primary" to="read">
+            <Link className="btn primary" to={'/books/' + id + '/read'}>
               Читать онлайн
             </Link>
           ) : (
             <Link to="/login" className="btn primary">
-              Войти как студент
+              Войдите, чтобы читать онлайн
             </Link>
           )}
           <button className="btn subtle" disabled={!b.available || reserved} onClick={() => reserve(true)}>
@@ -137,7 +173,7 @@ export function Detail({ books, user, read = false }) {
           className="mt-6"
           size={112}
           marginSize={4}
-          value={location.href.split('#')[0] + '#/books/' + id}
+          value={location.href.split('#')[0] + '#/books/qr/' + encodeURIComponent(b.qrCode ?? id)}
         />
       </div>
     </section>
